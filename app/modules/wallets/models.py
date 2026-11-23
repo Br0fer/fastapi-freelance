@@ -5,6 +5,8 @@ from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, TimestampMixin, str_enum
+from app.modules.users.models import User
+
 
 class TransactionType(str, enum.Enum):
     DEPOSIT = "deposit"
@@ -29,12 +31,11 @@ class Wallet(TimestampMixin, Base):
     balance: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     frozen: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
 
-    user: Mapped["User"] = relationship(back_populates="wallet")
-    transactions: Mapped[list["Transaction"]] = relationship(back_populates="wallet")
+    user: Mapped[User] = relationship(back_populates="wallet")
+    transactions: Mapped[list[Transaction]] = relationship(back_populates="wallet")
 
 
 class Transaction(Base):
-
     __tablename__ = "transactions"
     __table_args__ = (CheckConstraint("amount > 0", name="amount_positive"),)
 

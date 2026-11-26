@@ -10,7 +10,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 
 from app.core.database import Base, TimestampMixin, str_enum
 from app.modules.users.models import User
@@ -32,11 +32,13 @@ class Task(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    client: Mapped[User] = relationship(foreign_keys=client_id)
+    client: Mapped[User] = relationship(foreign_keys=client_id, lazy="selectin")
     freelancer_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id"), index=True
     )
-    freelancer: Mapped[User | None] = relationship(foreign_keys=freelancer_id)
+    freelancer: Mapped[User | None] = relationship(
+        foreign_keys=freelancer_id, lazy="selectin"
+    )
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text)
     acceptance_criteria: Mapped[str | None] = mapped_column(Text)

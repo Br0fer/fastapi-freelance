@@ -1,5 +1,5 @@
 FROM, TO, WHO, WHAT
-open, in_progress, owner, owner verifies all applications on the task and picks a person to for that task 
+open, in_progress, owner, owner verifies all applications on the task and picks a person to for that task
 open, cancelled, owner/admin, tasks disappears from the all freelancers list
 open, completed, -, 409
 open, submitted, -, 409
@@ -22,8 +22,24 @@ revision_requested, other, -, 409
 disputed, in_progress, admin, just goes back to normal
 disputed, cancelled, admin, cancel the job, keep the freelancer_id till job is opened again
 
-working freelancer = freelancer is tied to the job he works on 
+working freelancer = freelancer is tied to the job he works on
 owner = task's client_id is the owner
 admin = role "admin"
 
 if transition isnt listed, helper declines it.
+
+# Who can see tasks by id?
+
+Owner can see his tasks by id
+Freelancer can see the tasks he took by id
+**Admin can see all the tasks**
+
+# TaskReadPublic
+
+Can be seen by all freelancers, clients can only see their own tasks(login is required)
+Only tasks with status OPEN will be seen in TaskReadPublic
+
+# Errors Handling
+
+404 for tasks that dont exist
+403 for tasks that arent allowed for current user

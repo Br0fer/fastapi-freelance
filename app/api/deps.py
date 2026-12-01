@@ -37,3 +37,13 @@ async def get_current_client(user: CurrentUser) -> User:
 
 
 CurrentClient = Annotated[User, Depends(get_current_client)]
+
+
+async def get_current_freelancer(user: CurrentUser) -> User:
+    if user.role != UserRole.FREELANCER and user.role != UserRole.ADMIN:
+        raise ForbiddenError(detail="User must be a freelancer")
+
+    return user
+
+
+CurrentFreelancer = Annotated[User, Depends(get_current_freelancer)]

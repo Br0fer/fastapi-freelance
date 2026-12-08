@@ -135,3 +135,19 @@ async def set_status(
     return await client.patch(
         f"/tasks/{task_id}/status", json={"status": status}, headers=headers
     )
+
+
+async def submit_work(client: AsyncClient, task_id: int, headers: dict[str, str]) -> int:
+    r = await client.post(
+        f"/tasks/{task_id}/submissions",
+        json={"content": "Done, see the repo.", "link": "https://example.com/repo"},
+        headers=headers,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def accept_work(client: AsyncClient, submission_id: int, headers: dict[str, str]):
+    return await client.post(
+        f"/submissions/{submission_id}/accept", json={}, headers=headers
+    )

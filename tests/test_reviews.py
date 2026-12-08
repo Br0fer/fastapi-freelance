@@ -1,4 +1,4 @@
-from tests.conftest import set_status
+from tests.conftest import accept_work, submit_work
 
 
 async def _completed_task(client, make_user, make_task, apply_to):
@@ -7,18 +7,18 @@ async def _completed_task(client, make_user, make_task, apply_to):
     task_id = await make_task(owner)
     app_id = await apply_to(task_id, freelancer)
     await client.post(f"/applications/{app_id}/accept", headers=owner)
-    await set_status(client, task_id, "submitted", freelancer)
-    return owner, freelancer, task_id
+    submission_id = await submit_work(client, task_id, freelancer)
+    return owner, freelancer, task_id, submission_id
 
 
 async def test_review_only_after_completion(client, make_user, make_task, apply_to):
-    owner, freelancer, task_id = await _completed_task(client, make_user, make_task, apply_to)
+    owner, freelancer, task_id, submission_id = await _completed_task(client, make_user, make_task, apply_to)
     body = {"rating": 5, "comment": "Great work"}
 
     # still "submitted"
     assert (await client.post(f"/tasks/{task_id}/review", json=body, headers=owner)).status_code == 409
 
-    assert (await set_status(client, task_id, "completed", owner)).status_code == 200
+    assert (await accept_work(client, submission_id, owner)).status_code == 200
     r = await client.post(f"/tasks/{task_id}/review", json=body, headers=owner)
     assert r.status_code == 201, r.text
     freelancer_id = r.json()["target_id"]
@@ -33,8 +33,8 @@ async def test_review_only_after_completion(client, make_user, make_task, apply_
 
 
 async def test_review_rules(client, make_user, make_task, apply_to):
-    owner, freelancer, task_id = await _completed_task(client, make_user, make_task, apply_to)
-    await set_status(client, task_id, "completed", owner)
+    owner, freelancer, task_id, submission_id = await _completed_task(client, make_user, make_task, apply_to)
+    await accept_work(client, submission_id, owner)
 
     # rating outside 1..5 is rejected by the schema
     r = await client.post(f"/tasks/{task_id}/review", json={"rating": 6}, headers=owner)

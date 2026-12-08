@@ -1,4 +1,4 @@
-from tests.conftest import set_status, wallet
+from tests.conftest import accept_work, set_status, submit_work, wallet
 
 
 async def _started_task(client, make_user, make_task, apply_to, budget=1000):
@@ -14,8 +14,8 @@ async def _started_task(client, make_user, make_task, apply_to, budget=1000):
 async def test_complete_pays_freelancer(client, make_user, make_task, apply_to):
     owner, freelancer, task_id = await _started_task(client, make_user, make_task, apply_to)
 
-    assert (await set_status(client, task_id, "submitted", freelancer)).status_code == 200
-    assert (await set_status(client, task_id, "completed", owner)).status_code == 200
+    submission_id = await submit_work(client, task_id, freelancer)
+    assert (await accept_work(client, submission_id, owner)).status_code == 200
 
     assert await wallet(client, owner) == {"balance": 4000, "frozen": 0}
     assert await wallet(client, freelancer) == {"balance": 1000, "frozen": 0}
@@ -32,8 +32,11 @@ async def test_cancel_in_progress_refunds_client(client, make_user, make_task, a
 async def test_wrong_transitions(client, make_user, make_task, apply_to):
     owner, freelancer, task_id = await _started_task(client, make_user, make_task, apply_to)
 
-    # nobody can jump straight to completed
-    assert (await set_status(client, task_id, "completed", owner)).status_code == 409
-    # owner can't submit on the freelancer's behalf
-    assert (await set_status(client, task_id, "submitted", owner)).status_code == 403
+    # in_progress -> open isn't in the rules table
+    assert (await set_status(client, task_id, "open", owner)).status_code == 409
+    # owner can't cancel a task in progress (only the freelancer or an admin)
+    assert (await set_status(client, task_id, "cancelled", owner)).status_code == 403
+    # submit / complete / revision only go through the submissions endpoints
+    for status in ("submitted", "completed", "revision_requested"):
+        assert (await set_status(client, task_id, status, freelancer)).status_code == 409
     assert await wallet(client, owner) == {"balance": 4000, "frozen": 1000}

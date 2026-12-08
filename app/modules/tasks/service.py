@@ -1,21 +1,41 @@
-from datetime import datetime, timezone
 from collections.abc import Sequence
-from app.modules.tasks.models import Task, TaskStatus
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.modules.users.models import User, UserRole
+
 from app.core.exceptions import (
     ConflictError,
-    NotFoundError,
-    UnauthorizedError,
     ForbiddenError,
+    InvalidStateError,
+    NotFoundError,
 )
+from app.modules.tasks.models import Task, TaskStatus
 from app.modules.tasks.schemas import (
     TaskCreate,
-    TaskUpdate,
-    TaskReadPublic,
     TaskReadPrivate,
+    TaskReadPublic,
+    TaskStatusUpdate,
+    TaskUpdate,
 )
+from app.modules.users.models import User, UserRole
+from app.modules.wallets import service as wallets_service
+
+OWNER = "owner"
+FREELANCER = "freelancer"
+ADMIN = "admin"
+
+TRANSITIONS: dict[tuple[TaskStatus, TaskStatus], set[str]] = {
+    (TaskStatus.OPEN, TaskStatus.CANCELLED): {OWNER, ADMIN},
+    (TaskStatus.IN_PROGRESS, TaskStatus.CANCELLED): {FREELANCER, ADMIN},
+    (TaskStatus.IN_PROGRESS, TaskStatus.SUBMITTED): {FREELANCER},
+    (TaskStatus.IN_PROGRESS, TaskStatus.DISPUTED): {OWNER},
+    (TaskStatus.CANCELLED, TaskStatus.OPEN): {OWNER},
+    (TaskStatus.SUBMITTED, TaskStatus.REVISION_REQUESTED): {OWNER},
+    (TaskStatus.SUBMITTED, TaskStatus.COMPLETED): {OWNER},
+    (TaskStatus.REVISION_REQUESTED, TaskStatus.SUBMITTED): {FREELANCER},
+    (TaskStatus.DISPUTED, TaskStatus.IN_PROGRESS): {ADMIN},
+    (TaskStatus.DISPUTED, TaskStatus.CANCELLED): {ADMIN},
+}
 
 
 async def create_task(db_session: AsyncSession, data: TaskCreate, user: User) -> Task:
@@ -48,7 +68,7 @@ async def update_task(
     if task is None:
         raise NotFoundError(detail="Task doesn't exist")
     if task.client_id != user.id and user.role != UserRole.ADMIN:
-        raise UnauthorizedError(detail="You don't have access to this task")
+        raise ForbiddenError(detail="You don't have access to this task")
     if task.status != TaskStatus.OPEN:
         raise ConflictError(detail="Task has to be open to be available for edit")
     data_dump = data.model_dump(exclude_unset=True)
@@ -58,6 +78,73 @@ async def update_task(
         setattr(task, field, value)
 
     await db_session.commit()
+
+    return task
+
+
+async def _lock_task(db_session: AsyncSession, task_id: int) -> Task:
+    db_task = await db_session.execute(
+        select(Task)
+        .where(Task.id == task_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    task = db_task.scalar_one_or_none()
+    if task is None:
+        raise NotFoundError(detail="Task doesn't exist")
+
+    return task
+
+
+def _user_roles(task: Task, user: User) -> set[str]:
+    roles = set()
+    if task.client_id == user.id:
+        roles.add(OWNER)
+    if task.freelancer_id == user.id:
+        roles.add(FREELANCER)
+    if user.role == UserRole.ADMIN:
+        roles.add(ADMIN)
+
+    return roles
+
+
+async def change_status(
+    db_session: AsyncSession, task_id: int, user: User, data: TaskStatusUpdate
+) -> Task:
+    task = await _lock_task(db_session=db_session, task_id=task_id)
+    roles = _user_roles(task=task, user=user)
+    if not roles:
+        raise ForbiddenError(detail="You don't have access to this task")
+    allowed = TRANSITIONS.get((task.status, data.status))
+    if allowed is None:
+        raise InvalidStateError(
+            detail=f"Can't change status from {task.status.value} to {data.status.value}"
+        )
+    if not roles & allowed:
+        raise ForbiddenError(detail="You can't make this status change")
+
+    if data.status == TaskStatus.COMPLETED:
+        await wallets_service.release(db_session=db_session, task=task)
+    elif task.status in (TaskStatus.IN_PROGRESS, TaskStatus.DISPUTED) and (
+        data.status == TaskStatus.CANCELLED
+    ):
+        await wallets_service.refund(db_session=db_session, task=task)
+    elif data.status == TaskStatus.OPEN:
+        task.freelancer_id = None
+    task.status = data.status
+
+    await db_session.commit()
+    await db_session.refresh(task)
+
+    return task
+
+
+async def start_task(db_session: AsyncSession, task: Task, freelancer_id: int) -> Task:
+    if task.status != TaskStatus.OPEN:
+        raise InvalidStateError(detail="Task has to be open to be started")
+    await wallets_service.hold(db_session=db_session, task=task)
+    task.freelancer_id = freelancer_id
+    task.status = TaskStatus.IN_PROGRESS
 
     return task
 

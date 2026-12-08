@@ -6,10 +6,12 @@ from app.core.config import settings
 from app.core.exceptions import AppError
 from app.modules.auth.router import router as auth_router
 from app.modules.tasks.router import router as tasks_router
+from app.modules.wallets.router import router as wallets_router
 
 app = FastAPI(title=settings.app_name, debug=settings.debug)
 app.include_router(auth_router)
 app.include_router(router=tasks_router)
+app.include_router(router=wallets_router)
 
 
 @app.exception_handler(AppError)

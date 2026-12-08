@@ -1,8 +1,5 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Annotated, Any
-
-from app.modules.tasks.models import TaskStatus
-from app.modules.users.schemas import UserPublic
 
 from pydantic import (
     AfterValidator,
@@ -11,6 +8,9 @@ from pydantic import (
     Field,
     StringConstraints,
 )
+
+from app.modules.tasks.models import TaskStatus
+from app.modules.users.schemas import UserPublic
 
 TagString = Annotated[
     str,
@@ -50,6 +50,11 @@ class TaskUpdate(BaseModel):
     tags: Annotated[set[TagString] | None, AfterValidator(check_null)] = Field(
         max_length=10, default=None
     )
+
+
+class TaskStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: TaskStatus
 
 
 class TaskReadPublic(BaseModel):

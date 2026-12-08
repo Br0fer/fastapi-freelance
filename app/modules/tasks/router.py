@@ -10,7 +10,13 @@ from app.api.deps import (
 )
 from app.modules.tasks import service
 from app.modules.tasks.models import Task
-from app.modules.tasks.schemas import TaskCreate, TaskReadPrivate, TaskReadPublic
+from app.modules.tasks.schemas import (
+    TaskCreate,
+    TaskReadPrivate,
+    TaskReadPublic,
+    TaskStatusUpdate,
+    TaskUpdate,
+)
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -41,3 +47,21 @@ async def get_task(
     db: DbSession, user: CurrentUser, task_id: int
 ) -> TaskReadPrivate | TaskReadPublic:
     return await service.get_task(db_session=db, user=user, task_id=task_id)
+
+
+@router.patch(path="/{task_id}", response_model=TaskReadPrivate)
+async def update_task(
+    db: DbSession, user: CurrentUser, task_id: int, data: TaskUpdate
+) -> Task:
+    return await service.update_task(
+        db_session=db, user=user, task_id=task_id, data=data
+    )
+
+
+@router.patch(path="/{task_id}/status", response_model=TaskReadPrivate)
+async def change_status(
+    db: DbSession, user: CurrentUser, task_id: int, data: TaskStatusUpdate
+) -> Task:
+    return await service.change_status(
+        db_session=db, user=user, task_id=task_id, data=data
+    )

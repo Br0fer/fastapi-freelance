@@ -109,7 +109,7 @@ async def accept(
     application = await _lock_application(db_session, application_id)
     # Task lock serializes two accepts on the same task: the second one sees
     # status in_progress and fails, so money is held only once.
-    task = await tasks_service._lock_task(db_session, application.task_id)
+    task = await tasks_service.lock_task(db_session, application.task_id)
     if task.client_id != user.id:
         raise ForbiddenError(detail="Only the task owner can accept applications")
     if application.status != ApplicationStatus.PENDING:

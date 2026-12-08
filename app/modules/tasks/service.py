@@ -82,7 +82,7 @@ async def update_task(
     return task
 
 
-async def _lock_task(db_session: AsyncSession, task_id: int) -> Task:
+async def lock_task(db_session: AsyncSession, task_id: int) -> Task:
     db_task = await db_session.execute(
         select(Task)
         .where(Task.id == task_id)
@@ -96,7 +96,7 @@ async def _lock_task(db_session: AsyncSession, task_id: int) -> Task:
     return task
 
 
-def _user_roles(task: Task, user: User) -> set[str]:
+def user_roles(task: Task, user: User) -> set[str]:
     roles = set()
     if task.client_id == user.id:
         roles.add(OWNER)
@@ -108,30 +108,52 @@ def _user_roles(task: Task, user: User) -> set[str]:
     return roles
 
 
-async def change_status(
-    db_session: AsyncSession, task_id: int, user: User, data: TaskStatusUpdate
+# These moves carry content (a submission, client feedback), so they only happen
+# through the submissions endpoints, never through PATCH /tasks/{id}/status.
+SUBMISSION_STATUSES = {
+    TaskStatus.SUBMITTED,
+    TaskStatus.COMPLETED,
+    TaskStatus.REVISION_REQUESTED,
+}
+
+
+async def transition(
+    db_session: AsyncSession, task: Task, user: User, new_status: TaskStatus
 ) -> Task:
-    task = await _lock_task(db_session=db_session, task_id=task_id)
-    roles = _user_roles(task=task, user=user)
+    """Check the rules table and move money. Does not commit: the caller does."""
+    roles = user_roles(task=task, user=user)
     if not roles:
         raise ForbiddenError(detail="You don't have access to this task")
-    allowed = TRANSITIONS.get((task.status, data.status))
+    allowed = TRANSITIONS.get((task.status, new_status))
     if allowed is None:
         raise InvalidStateError(
-            detail=f"Can't change status from {task.status.value} to {data.status.value}"
+            detail=f"Can't change status from {task.status.value} to {new_status.value}"
         )
     if not roles & allowed:
         raise ForbiddenError(detail="You can't make this status change")
 
-    if data.status == TaskStatus.COMPLETED:
+    if new_status == TaskStatus.COMPLETED:
         await wallets_service.release(db_session=db_session, task=task)
     elif task.status in (TaskStatus.IN_PROGRESS, TaskStatus.DISPUTED) and (
-        data.status == TaskStatus.CANCELLED
+        new_status == TaskStatus.CANCELLED
     ):
         await wallets_service.refund(db_session=db_session, task=task)
-    elif data.status == TaskStatus.OPEN:
+    elif new_status == TaskStatus.OPEN:
         task.freelancer_id = None
-    task.status = data.status
+    task.status = new_status
+
+    return task
+
+
+async def change_status(
+    db_session: AsyncSession, task_id: int, user: User, data: TaskStatusUpdate
+) -> Task:
+    if data.status in SUBMISSION_STATUSES:
+        raise InvalidStateError(
+            detail=f"Use the submissions endpoints to move a task to {data.status.value}"
+        )
+    task = await lock_task(db_session=db_session, task_id=task_id)
+    await transition(db_session=db_session, task=task, user=user, new_status=data.status)
 
     await db_session.commit()
     await db_session.refresh(task)
